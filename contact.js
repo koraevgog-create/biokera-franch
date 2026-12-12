@@ -61,7 +61,9 @@
   document.querySelectorAll('a[href="#contact"]').forEach(link => link.addEventListener('click', () => {
     const preset = calculator.querySelector('[data-plan].selected');
     const presetFormats = {mini: 'Мини-кабинет', standard: 'Стандартный кабинет', center: 'Оздоровительный центр'};
-    const formatName = link.dataset.formatChoice || (link.closest('#calculator') && preset ? presetFormats[preset.dataset.plan] : null);
+    const beds = Number(document.getElementById('bedcount').value);
+    const customFormat = beds === 1 ? presetFormats.mini : beds === 2 ? presetFormats.standard : presetFormats.center;
+    const formatName = link.dataset.formatChoice || (link.closest('#calculator') ? (preset ? presetFormats[preset.dataset.plan] : customFormat) : null);
     if (formatName) setFormat(formatName);
     if (link.dataset.interest) interest.value = link.dataset.interest;
     else if (formatName || link.closest('#calculator')) interest.value = interests.opening;

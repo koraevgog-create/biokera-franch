@@ -68,6 +68,25 @@
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.btn,.goal-route{transition:none}.btn:hover{transform:none}}
 
 /* Three income streams: one clear scene for each business direction. */
+/* Details stay compact until the visitor wants to compare formats. */
+.format-comparison{margin-top:16px;border:1px solid var(--line);border-radius:10px;background:#fff;overflow:hidden}
+.format-comparison>summary{cursor:pointer;padding:20px 24px;font-weight:700;font-size:15px}
+.comparison-scroll{overflow-x:auto;max-width:100%;padding:0 24px 24px;overscroll-behavior-x:contain}
+.comparison-scroll table{border-collapse:collapse;width:100%;min-width:660px;font-size:14px;line-height:1.55}
+.comparison-scroll caption{text-align:left;font-size:13px;color:var(--muted);padding:4px 0 18px}
+.comparison-scroll th,.comparison-scroll td{text-align:left;vertical-align:top;padding:16px 14px;border-bottom:1px solid var(--line);width:25%}
+.comparison-scroll thead{background:#edf3e8}
+.comparison-scroll tbody th{font-size:13px}
+.comparison-scroll a{text-decoration:underline;text-underline-offset:4px;font-weight:600;display:inline-flex;align-items:center;min-height:44px}
+.calc-save-actions{display:grid;grid-template-columns:1fr;gap:9px;margin-top:12px}
+.calc-save-actions .btn{width:100%;color:#e4eedf;border:1px solid #ffffff50;background:transparent;font-size:13px}
+.calc-save-actions .btn:hover{background:#ffffff12}
+.calc-share-note,#calc-share-status{font-size:12px;color:#c9d9ca;line-height:1.65;margin:14px 0 0}
+#calc-share-status:empty{display:none}
+.calc-share-fallback{display:grid;gap:8px;margin-top:15px;font-size:13px}
+.calc-share-fallback input{font:inherit;width:100%;min-width:0;background:#fff;color:var(--ink);border:1px solid #bfd1c2;border-radius:5px;padding:12px}
+@media(max-width:600px){.format-comparison>summary{padding:18px}.comparison-scroll{padding:0 18px 18px}.comparison-scroll th,.comparison-scroll td{padding:14px 12px}.calc-save-actions .btn{font-size:12px;padding-inline:12px}}
+
 .income-grid article{overflow:hidden;display:flex;flex-direction:column}
 .income-visual{position:relative;margin:-32px -32px 25px;background:#e5ebe1;flex-shrink:0}
 .income-visual img{display:block;width:100%;aspect-ratio:3/2;object-fit:cover}

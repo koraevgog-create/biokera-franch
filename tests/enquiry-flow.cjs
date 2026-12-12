@@ -31,10 +31,11 @@ const {chromium} = require('playwright');
     executablePath: process.env.CHROMIUM_PATH || undefined,
     args: ['--no-sandbox', '--disable-dev-shm-usage']
   });
-    const page = await browser.newPage({viewport: {width: 1440, height: 1000}});
+    const context = await browser.newContext({viewport: {width: 1440, height: 1000}});
+    const page = await context.newPage();
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
-    await page.route('https://fonts.googleapis.com/**', route => route.abort());
+    await page.context().route('https://fonts.googleapis.com/**', route => route.abort());
     await page.goto(url, {waitUntil: 'networkidle'});
     if (process.env.BIOKERA_SCREENSHOT_DIR) {
       await fs.mkdir(process.env.BIOKERA_SCREENSHOT_DIR, {recursive: true});
@@ -54,6 +55,14 @@ const {chromium} = require('playwright');
 
     assert.equal(await page.locator('.goal-route').count(), 3);
     assert.equal(await page.locator('#profit').textContent(), '99 840 ₽');
+    // Typing an exact amount must not replace the first keystroke with a slider limit.
+    const exactPrice = page.locator('#singleprice + .number-input');
+    await exactPrice.fill('');
+    await exactPrice.pressSequentially('1700');
+    assert.equal(await exactPrice.inputValue(), '1700');
+    await exactPrice.press('Enter');
+    assert.equal(await page.locator('#singleprice').inputValue(), '1700');
+    await page.locator('[data-plan="mini"]').click();
     await page.locator('a[data-product="Кровать BIOKERA PRO N7"]').click();
     assert.equal(await interest.inputValue(), 'Оборудование и его продажа');
     assert.equal(await page.locator('#lead-format-group').isVisible(), false);
@@ -81,7 +90,7 @@ const {chromium} = require('playwright');
     text = await prepare();
     assert.doesNotMatch(text, /Количество:/);
 
-    await page.locator('[data-format-choice="Стандартный кабинет"]').click();
+    await page.locator('.format-offer-action[data-format-choice="Стандартный кабинет"]').click();
     assert.equal(await page.locator('#lead-product-group').isVisible(), false);
     text = await prepare();
     assert.match(text, /Формат: Стандартный кабинет/);
@@ -133,6 +142,75 @@ const {chromium} = require('playwright');
     for await (const chunk of await download.createReadStream()) chunks.push(chunk);
     assert.equal(Buffer.concat(chunks).toString('utf8'), expected);
 
+    // Comparison links preserve the chosen format just like the offer cards.
+    await page.locator('.format-comparison > summary').click();
+    await page.locator('.format-comparison [data-format-choice="Мини-кабинет"]').click();
+    text = await prepare();
+    assert.match(text, /Формат: Мини-кабинет/);
+    // Share an edited calculation without disclosing form fields or unrelated query parameters.
+    await page.locator('[data-plan="center"]').click();
+    await page.locator('#bedcount').evaluate(input => {
+      input.value = '3'; input.dispatchEvent(new Event('input', {bubbles: true}));
+    });
+    await page.locator('#rent').evaluate(input => {
+      input.value = '70000'; input.dispatchEvent(new Event('input', {bubbles: true}));
+    });
+    const values = await page.locator('#calculator input[type="range"]').evaluateAll(inputs => Object.fromEntries(inputs.map(input => [input.id, input.value])));
+    const profit = await page.locator('#profit').textContent();
+    await page.evaluate(() => {
+      history.replaceState(null, '', '?unrelated=secret#calculator');
+      Object.defineProperty(navigator, 'clipboard', {configurable: true, value: {writeText: async value => { window.copiedCalculation = value; }}});
+    });
+    await page.locator('#share-calculation').click();
+    const sharedURL = await page.evaluate(() => window.copiedCalculation);
+    const parsedShare = new URL(sharedURL);
+    assert.equal(parsedShare.hash, '#calculator');
+    assert.equal(parsedShare.searchParams.get('calc'), '1');
+    assert.equal(parsedShare.searchParams.has('unrelated'), false);
+    assert.equal([...parsedShare.searchParams.keys()].length, Object.keys(values).length + 1);
+    for (const [id, value] of Object.entries(values)) assert.equal(parsedShare.searchParams.get('bk_' + id), value);
+
+    const restored = await page.context().newPage();
+    restored.on('pageerror', error => errors.push(error.message));
+    await restored.goto(sharedURL, {waitUntil: 'networkidle'});
+    assert.deepEqual(await restored.locator('#calculator input[type="range"]').evaluateAll(inputs => Object.fromEntries(inputs.map(input => [input.id, input.value]))), values);
+    assert.equal(await restored.locator('#profit').textContent(), profit);
+    assert.equal(await restored.locator('#rent + .number-input').inputValue(), '70000');
+    await restored.locator('#calculator a[href="#contact"]').click();
+    assert.equal(await restored.locator('#lead-format').inputValue(), 'Оздоровительный центр');
+    for (const [name, value] of Object.entries({name: 'Другой посетитель', city: 'Уфа', contact: '@other'})) await restored.locator('#leadform [name="' + name + '"]').fill(value);
+    await restored.locator('#leadform button[type="submit"]').click();
+    assert.match(await restored.locator('#request-preview').inputValue(), /Аренда: 70 000 ₽/);
+    assert.match(await restored.locator('#request-preview').inputValue(), /Загрузка:/);
+    assert.equal(await restored.locator('#leadform [name="name"]').inputValue(), 'Другой посетитель');
+    const invalidURL = new URL(url);
+    invalidURL.search = '?calc=1&bk_bedcount=999&bk_days=NaN&bk_rent=-100&bk_tax=Infinity&bk_ads=';
+    await restored.goto(invalidURL.href, {waitUntil: 'networkidle'});
+    assert.equal(await restored.locator('#bedcount').inputValue(), '1');
+    assert.equal(await restored.locator('#days').inputValue(), '26');
+    assert.equal(await restored.locator('#rent').inputValue(), '25000');
+    assert.equal(await restored.locator('#tax').inputValue(), '6');
+    await restored.close();
+
+    const calcDownloadPromise = page.waitForEvent('download');
+    await page.locator('#download-calculation').click();
+    const calcDownload = await calcDownloadPromise;
+    const calcChunks = [];
+    for await (const chunk of await calcDownload.createReadStream()) calcChunks.push(chunk);
+    const calculation = Buffer.concat(calcChunks).toString('utf8');
+    assert.match(calculation, /Аренда: 70 000 ₽/);
+    assert.ok(calculation.includes('Расчётный результат за месяц: ' + profit));
+    assert.ok(calculation.includes(sharedURL));
+    assert.doesNotMatch(calculation, /Тестовый посетитель|@testcontact/);
+
+    await page.evaluate(() => Object.defineProperty(navigator, 'clipboard', {configurable: true, value: {writeText: () => Promise.reject(new Error('unavailable'))}}));
+    await page.locator('#share-calculation').click();
+    assert.equal(await page.locator('#calc-share-fallback').isVisible(), true);
+    assert.equal(await page.locator('#calc-share-url').inputValue(), sharedURL);
+    await page.locator('[data-plan="mini"]').click();
+    assert.equal(await page.locator('#calc-share-fallback').isVisible(), false);
+    assert.equal(await page.locator('#calc-share-url').inputValue(), '');
+
     for (const width of [1440, 900, 600, 390, 320]) {
       await page.setViewportSize({width, height: 900});
       const dimensions = await page.evaluate(() => ({width: innerWidth, scroll: document.documentElement.scrollWidth}));
@@ -146,7 +224,7 @@ const {chromium} = require('playwright');
       }
     }
     assert.deepEqual(errors, []);
-    console.log('PASS: equipment/cabinet/social-contract/partnership enquiries, validation, message reset, calculator, Telegram link, clipboard fallback, download and 5 responsive widths.');
+    console.log('PASS: 4 enquiry goals, comparison links, validation, message reset, calculation sharing and restoration, invalid URLs, calculator, Telegram link, clipboard fallbacks, both downloads and 5 responsive widths.');
   } finally {
     if (browser) await browser.close();
     if (server) await new Promise(resolve => server.close(resolve));
